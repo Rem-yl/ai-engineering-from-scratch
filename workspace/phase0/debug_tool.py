@@ -118,6 +118,71 @@ def check_shapes(model: nn.Module, sample_input: torch.Tensor) -> None:
         h.remove()
 
 
+def detect_nan(model: nn.Module, loss: torch.Tensor, step: int) -> bool:
+    """Check for NaN/Inf in loss and gradients, printing diagnostics.
+
+    When the loss is NaN, iterates over all parameters and prints which
+    ones have NaN or Inf gradients.  Typical use: call at each training
+    step to catch exploding gradients early.
+
+    Args:
+        model: The ``nn.Module`` whose parameter gradients are inspected.
+        loss: Scalar loss tensor from the current training step.
+        step: Current training step (for log output).
+
+    Returns:
+        ``True`` if NaN was detected in the loss, ``False`` otherwise.
+
+    Example:
+        >>> net = nn.Linear(2, 1)
+        >>> x = torch.randn(4, 2)
+        >>> y = net(x)
+        >>> loss_normal = y.mean()
+        >>> loss_normal.backward()
+        >>> detect_nan(net, loss_normal, step=0)
+        False
+
+        >>> loss_nan = torch.tensor(float("nan"))
+        >>> detect_nan(net, loss_nan, step=1)
+        Nan loss at step 1
+        True
+    """
+    if torch.isnan(loss):
+        print(f"Nan loss at step {step}")
+
+        for name, param in model.named_parameters():
+            if param.grad is not None:
+                if torch.isnan(param.grad).any():
+                    print(f"Nan gradient in {name}")
+
+                if torch.isinf(param.grad).any():
+                    print(f"Inf gradient in {name}")
+
+        return True
+
+    return False
+
+
+def check_data_leakage(train_set, test_set, id_column="id"):
+    train_ids = set(train_set[id_column].to_list())
+    test_ids = set(test_set[id_column].tolist())
+    overlap = train_ids & test_ids
+
+    if overlap:
+        print(f"DATA LEAKAGE: {len(overlap)} samples in both train and test")
+        return True
+    return False
+
+
+def check_devices(model, *tensors):
+    model_device = next(model.paramters()).device()
+    print(f"Model device: {model_device}")
+
+    for i, t in enumerate(tensors):
+        if t.device != model_device:
+            print(f"WARNING: tensor {i} on {t.device}, model on {model_device}")
+
+
 if __name__ == "__main__":
     # Demo: check_shapes with a simple MLP
     demo_model = nn.Sequential(nn.Linear(10, 32), nn.ReLU(), nn.Linear(32, 5))
